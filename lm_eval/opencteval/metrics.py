@@ -186,6 +186,20 @@ def _normalize_class_label(value):
     return str(value).strip().lower()
 
 
+# Gold index the harness assigns when the target is not one of the choices (api/task.py).
+INVALID_GOLD = -100
+
+
+def macro_labels(golds, preds):
+    """Classes for macro averaging: the labels seen, without the invalid-gold sentinel.
+
+    A sample whose gold answer is not one of the choices still counts as an error for the class it
+    was predicted as, but does not add a class of its own (which would score F1 0 and pull the
+    macro average down by a factor (n-1)/n).
+    """
+    return sorted({x for x in list(golds) + list(preds) if x != INVALID_GOLD}, key=str)
+
+
 def _prepare_classification_labels(items):
     """Return normalized labels plus task type flag for classification metrics.
 
@@ -199,7 +213,7 @@ def _prepare_classification_labels(items):
     golds_norm = [_normalize_class_label(g) for g in golds_raw]
     preds_norm = [_normalize_class_label(p) for p in preds_raw]
 
-    n_classes = len(set(golds_norm) | set(preds_norm))
+    n_classes = len((set(golds_norm) | set(preds_norm)) - {INVALID_GOLD})
     is_multiclass = n_classes > 2
 
     # Fail fast on ambiguous multiclass mixtures (e.g., 1 vs "entailment").
@@ -312,11 +326,47 @@ def score_per_query_id(items, score_function_fn, cutoff_fn=None):
     return mean(scores) if scores else 0.0
 
 
+def _ranked_relevance_per_query(items):
+    """Per query: binary gold relevance of its documents ranked by positive-label probability.
+
+    Ties are broken by doc_id descending (as trec_eval does), when the docs carry one.
+    """
+    grouped = items_to_query_id_dict(items, pos_label_index=len(items[0][3]) - 1)
+    for docs in grouped.values():
+        ranked = sorted(
+            docs, key=lambda x: (x[3], str(x[0].get("doc_id", ""))), reverse=True
+        )
+        yield [_binary_label(gold) for _, gold, _, _ in ranked]
+
+
+def precision_at_k(items, k):
+    """Standard P@k: relevant documents (gold) in the top k of each query / k, averaged over queries.
+
+    Queries with no relevant scored document count as 0, and queries with fewer than k scored
+    documents are still divided by k, as in trec_eval.
+    """
+    scores = [sum(rel[:k]) / k for rel in _ranked_relevance_per_query(items)]
+    return mean(scores) if scores else 0.0
+
+
+def r_precision(items):
+    """R-Precision on the scored documents (condensed list): relevant in the top R / R, with R the
+    relevant documents scored for the query. Queries with no relevant scored document are skipped.
+    """
+    scores = []
+    for rel in _ranked_relevance_per_query(items):
+        R = sum(rel)
+        if R:
+            scores.append(sum(rel[:R]) / R)
+    return mean(scores) if scores else 0.0
+
+
 @register_aggregation("P@10")
 def P10_score(items):
     """
     Calculate Precision at 10 (P@10) as an aggregation metric.
-    P@10 is the proportion of relevant items in the top 10 items for each query_id.
+    P@10 is the proportion of relevant items (by gold label) in the top 10 items for each query_id,
+    ranked by the positive-label probability.
 
     Args:
         items (list): A list of tuples, where each tuple contains:
@@ -328,11 +378,7 @@ def P10_score(items):
     Returns:
         float: The mean P@10 score across all query_ids.
     """
-    from sklearn.metrics import precision_score
-
-    return score_per_query_id(
-        items, score_function_fn=precision_score, cutoff_fn=lambda x: min(10, len(x))
-    )
+    return precision_at_k(items, 10)
 
 
 @register_metric(
@@ -349,11 +395,7 @@ def P10_fn(items):  # This is a passthrough function
 
 @register_aggregation("P@5")
 def P5_score(items):
-    from sklearn.metrics import precision_score
-
-    return score_per_query_id(
-        items, score_function_fn=precision_score, cutoff_fn=lambda x: min(5, len(x))
-    )
+    return precision_at_k(items, 5)
 
 
 @register_metric(
@@ -370,11 +412,7 @@ def P5_fn(items):  # This is a passthrough function
 
 @register_aggregation("P@15")
 def P15_score(items):
-    from sklearn.metrics import precision_score
-
-    return score_per_query_id(
-        items, score_function_fn=precision_score, cutoff_fn=lambda x: min(15, len(x))
-    )
+    return precision_at_k(items, 15)
 
 
 @register_metric(
@@ -393,7 +431,8 @@ def P15_fn(items):  # This is a passthrough function
 def R_prec_score(items):
     """
     Calculate R-Precision (R-Prec) as an aggregation metric.
-    R-Prec is the proportion of relevant items in the top R items for each query_id, where R is the number of relevant items for that query_id.
+    R-Prec is the proportion of relevant items (by gold label) in the top R items for each query_id,
+    where R is the number of relevant items scored for that query_id (condensed list).
 
     Args:
         items (list): A list of tuples, where each tuple contains:
@@ -405,14 +444,7 @@ def R_prec_score(items):
     Returns:
         float: The mean R-Precision score across all query_ids.
     """
-    from sklearn.metrics import precision_score
-
-    def cutoff_fn(docs):
-        return sum(1 for _, gold, *_ in docs if _binary_label(gold) > 0)
-
-    return score_per_query_id(
-        items, score_function_fn=precision_score, cutoff_fn=cutoff_fn
-    )
+    return r_precision(items)
 
 
 @register_metric(
@@ -434,7 +466,13 @@ def Precision_score(items):
     golds, preds, is_multiclass = _prepare_classification_labels(items)
 
     if is_multiclass:
-        return precision_score(golds, preds, average="macro", zero_division=0)
+        return precision_score(
+            golds,
+            preds,
+            average="macro",
+            labels=macro_labels(golds, preds),
+            zero_division=0,
+        )
     return precision_score(golds, preds, zero_division=0)
 
 
@@ -458,7 +496,13 @@ def Recall_score(items):
     golds, preds, is_multiclass = _prepare_classification_labels(items)
 
     if is_multiclass:
-        return recall_score(golds, preds, average="macro", zero_division=0)
+        return recall_score(
+            golds,
+            preds,
+            average="macro",
+            labels=macro_labels(golds, preds),
+            zero_division=0,
+        )
     return recall_score(golds, preds, zero_division=0)
 
 
@@ -1203,7 +1247,13 @@ def f1_original_agg(items):
     golds, preds, is_multiclass = _prepare_classification_labels(items)
 
     if is_multiclass:
-        return f1_score(golds, preds, average="macro", zero_division=0)
+        return f1_score(
+            golds,
+            preds,
+            average="macro",
+            labels=macro_labels(golds, preds),
+            zero_division=0,
+        )
     return f1_score(golds, preds, zero_division=0)
 
 
@@ -1225,7 +1275,13 @@ def f1_paraphrase_agg(items):
     golds, preds, is_multiclass = _prepare_classification_labels(items)
 
     if is_multiclass:
-        return f1_score(golds, preds, average="macro", zero_division=0)
+        return f1_score(
+            golds,
+            preds,
+            average="macro",
+            labels=macro_labels(golds, preds),
+            zero_division=0,
+        )
     return f1_score(golds, preds, zero_division=0)
 
 
