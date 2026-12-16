@@ -1,0 +1,10 @@
+# Validation for training gates (plan 2026-11-27): the 200 dev statements and our recipe variants (F1-F5; no
+# negate_false). Build the data: OpenCTEval-Data-Pipeline python -m scripts.training.build_nli4ct_dev_val
+task: SemEval_NLI4CT_AugExp_dev_0-shot
+include: _default_SemEval_NLI4CT_AugExp_0-shot.yaml
+dataset_path: json
+dataset_name: null
+dataset_kwargs:
+  data_files:
+    test: data/nli4ct_augexp_dev/test.jsonl
+test_split: test

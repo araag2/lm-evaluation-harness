@@ -1,0 +1,11 @@
+# Fresh test (OpenCTEval PAPER.md, cell S1b, 2026-12-13): the 2024 train statements outside the 400-statement pilot,
+# with the v3 recipe families. Only untrained models and pilot adapters may be scored on it.
+# Build the data: python scripts/build_augexp_fresh.py
+task: SemEval_NLI4CT_AugExp_fresh_0-shot
+include: _default_SemEval_NLI4CT_AugExp_0-shot.yaml
+dataset_path: json
+dataset_name: null
+dataset_kwargs:
+  data_files:
+    test: data/nli4ct_augexp_fresh/test.jsonl
+test_split: test

@@ -1,4 +1,4 @@
-"""Paraphrase-set scores with paired CIs (pre-registration 2026-10-27_gate_and_transfer_prereg.md).
+"""Paraphrase-set scores with paired CIs (pre-registration 2026-10-27_gate_and_transfer.md#2026-10-27_gate_and_transfer_prereg).
 
 For one task's logged samples per run (legacy `<id>_paraphraseN` sets or AugExp exports):
 - acc original: accuracy on the originals;

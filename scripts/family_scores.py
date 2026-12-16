@@ -45,7 +45,8 @@ from lm_eval.opencteval.augmentation import sliced_results
 from lm_eval.tasks.SemEval_NLI4CT.utils import pos_answers
 
 
-ROOT = "outputs/NLI4CT_AugExp_p2/single-turn/0-shot/_user_home_aguimas_data_PhD_Active_Dev_OpenCTEval-Data-Pipeline_outputs_merged_nli4ct-qwen3-8b-"
+MODEL_TAG = "qwen3-8b"  # the student in the merged-model folder name; --model-tag sets another (e.g. gemma4-e4b)
+ROOT = f"outputs/NLI4CT_AugExp_p2/single-turn/0-shot/_user_home_aguimas_data_PhD_Active_Dev_OpenCTEval-Data-Pipeline_outputs_merged_nli4ct-{MODEL_TAG}-"
 FAMILY_OF = {
     "ours": {
         "recast": "F1", "substitute-syntactic": "F1", "append_definition": "F2", "numeric": "F3",
@@ -58,10 +59,12 @@ FAMILY_OF = {
     },
     "evidence": {"evidence_only": "F6", "evidence_removed": "F6"},
 }
+FAMILY_OF["dev"] = FAMILY_OF["ours"]  # dev statements with our recipes (validation and gates only)
 TASK_OF = {
     "ours": "SemEval_NLI4CT_AugExp_v3_test",
     "official": "SemEval_NLI4CT_2024",
     "evidence": "SemEval_NLI4CT_EvidenceAblation",
+    "dev": "SemEval_NLI4CT_AugExp_dev",
 }
 NEGATE_FALSE = "negate_false-recast"
 NEGATE_FALSE_VERDICTS = (
@@ -168,12 +171,15 @@ def map_scores(arms: dict, source: str, keys: list[str]) -> dict[str, dict[str, 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--map", action="append", required=True, help="NAME:ARM=run[+run],...")
-    parser.add_argument("--sources", nargs="+", default=list(TASK_OF), choices=list(TASK_OF))
+    parser.add_argument("--sources", nargs="+", default=["ours", "official", "evidence"], choices=list(TASK_OF))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--negate-false-verdicts", type=Path, default=NEGATE_FALSE_VERDICTS)
     parser.add_argument("--all-negations", action="store_true", help="keep unsupported negate_false rows (pre-a1)")
     parser.add_argument("--strict", action="store_true", help="budget-forced answers count as unparsed")
+    parser.add_argument("--model-tag", default=MODEL_TAG, help="student tag in the merged-model folder name")
     args = parser.parse_args()
+    global ROOT
+    ROOT = ROOT.replace(f"nli4ct-{MODEL_TAG}-", f"nli4ct-{args.model_tag}-")
 
     official = load_process_results()
     drop = frozenset() if args.all_negations else frozenset(unsupported_negations(args.negate_false_verdicts))

@@ -1,4 +1,4 @@
-"""What would a consensus gate over augmentations keep? (pre-registration 2026-10-27_gate_and_transfer_prereg.md)
+"""What would a consensus gate over augmentations keep? (pre-registration 2026-10-27_gate_and_transfer.md#2026-10-27_gate_and_transfer_prereg)
 
 A family is an original and its label-preserving variants: AugExp exports (`source_id`, `augmentation.mode`) or the
 legacy paraphrase sets (`<id>_paraphraseN`). Per run:
