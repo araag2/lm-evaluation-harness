@@ -61,12 +61,18 @@ def bits_per_byte(items):
 @register_aggregation("f1")
 def f1_score(items):
     from sklearn.metrics import f1_score
-    from lm_eval.opencteval.metrics import _prepare_classification_labels
+    from lm_eval.opencteval.metrics import _prepare_classification_labels, macro_labels
 
     golds, preds, is_multiclass = _prepare_classification_labels(items)
 
     if is_multiclass:
-        return f1_score(golds, preds, average="macro", zero_division=0)
+        return f1_score(
+            golds,
+            preds,
+            average="macro",
+            labels=macro_labels(golds, preds),
+            zero_division=0,
+        )
     return f1_score(golds, preds, zero_division=0)
 
 
